@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { supabase } from "../lib/supabaseClient";
+import { useParticipantAuth } from "./useParticipantAuth";
 
 type VoteAction = "like" | "scroll";
 type VotePayload = {
@@ -14,6 +15,7 @@ type PresenceMetadata = {
 };
 
 export function useModeratorRealtime() {
+  const { session } = useParticipantAuth();
   const [participantCount, setParticipantCount] = useState(0);
   const [likeCount, setLikeCount] = useState(0);
   const [scrollCount, setScrollCount] = useState(0);
@@ -143,13 +145,20 @@ export function useModeratorRealtime() {
       return false;
     }
 
+    const moderatorId = session?.user.id;
+    if (!moderatorId) {
+      setError("Sign in as a moderator before resetting votes.");
+      return false;
+    }
+
     setIsResetting(true);
     setError(null);
     try {
+      const timestamp = new Date().toISOString();
       const status = await reset.send({
         type: "broadcast",
         event: "reset",
-        payload: { timestamp: new Date().toISOString() },
+        payload: { timestamp },
       });
       if (status !== "ok") {
         setError(`The vote reset could not be sent (${status}).`);
@@ -160,6 +169,26 @@ export function useModeratorRealtime() {
       votesRef.current.scroll.clear();
       setLikeCount(0);
       setScrollCount(0);
+
+      try {
+        const { error: persistenceError } = await supabase
+          .from("moderator_event_log")
+          .insert({ moderator_id: moderatorId, event_type: "reset" });
+        if (persistenceError) {
+          setError(
+            `Votes were reset, but the reset event could not be saved: ${persistenceError.message}`,
+          );
+        }
+      } catch (persistenceError) {
+        setError(
+          `Votes were reset, but the reset event could not be saved: ${
+            persistenceError instanceof Error
+              ? persistenceError.message
+              : "Please try again."
+          }`,
+        );
+      }
+
       return true;
     } catch (sendError) {
       setError(
@@ -171,7 +200,7 @@ export function useModeratorRealtime() {
     } finally {
       setIsResetting(false);
     }
-  }, []);
+  }, [session]);
 
   const likeThresholdReached =
     participantCount > 0 && likeCount / participantCount > 0.25;

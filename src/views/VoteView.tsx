@@ -37,7 +37,7 @@ function VoteView() {
         type="button"
         onClick={() => navigate("/complete")}
       >
-        Finish voting
+        Exit Voting
       </button>
       <p className="prototype-notice" role={error ? "alert" : "status"}>
         {error ??

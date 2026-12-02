@@ -106,26 +106,70 @@ export function useRealtimeVotes(participantId: string) {
       setError(null);
 
       try {
-        const status = await channel.send({
-          type: "broadcast",
-          event: "vote",
-          payload: {
-            action,
-            participant_id: participantId,
-            vote: nextVote,
-            timestamp: new Date().toISOString(),
-          },
-        });
+        const timestamp = new Date().toISOString();
+        const eventTime = timestamp.slice(11);
+        const [sendResult, persistenceResult] = await Promise.allSettled([
+          Promise.resolve().then(() =>
+            channel.send({
+              type: "broadcast",
+              event: "vote",
+              payload: {
+                action,
+                participant_id: participantId,
+                vote: nextVote,
+                timestamp,
+              },
+            }),
+          ),
+          Promise.resolve().then(() =>
+            supabase.from("event_log").insert({
+              participant_id: participantId,
+              action: nextVote ? action : "none",
+              timestamp: eventTime,
+            }),
+          ),
+        ]);
+        const failures: string[] = [];
 
-        if (status !== "ok") {
+        if (sendResult.status === "rejected") {
           if (
             resetVersionRef.current === resetVersion &&
             votesRef.current[action] === nextVote
           ) {
             updateVotes({ ...votesRef.current, [action]: previousVote });
           }
-          setError(`Your vote could not be sent (${status}). Please try again.`);
+          failures.push(
+            sendResult.reason instanceof Error
+              ? sendResult.reason.message
+              : "Your vote could not be sent. Please try again.",
+          );
+        } else if (sendResult.value !== "ok") {
+          if (
+            resetVersionRef.current === resetVersion &&
+            votesRef.current[action] === nextVote
+          ) {
+            updateVotes({ ...votesRef.current, [action]: previousVote });
+          }
+          failures.push(
+            `Your vote could not be sent (${sendResult.value}). Please try again.`,
+          );
         }
+
+        if (persistenceResult.status === "rejected") {
+          failures.push(
+            `Your vote could not be saved to the database: ${
+              persistenceResult.reason instanceof Error
+                ? persistenceResult.reason.message
+                : "Please try again."
+            }`,
+          );
+        } else if (persistenceResult.value.error) {
+          failures.push(
+            `Your vote could not be saved to the database: ${persistenceResult.value.error.message}`,
+          );
+        }
+
+        if (failures.length > 0) setError(failures.join(" "));
       } catch (sendError) {
         if (
           resetVersionRef.current === resetVersion &&

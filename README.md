@@ -34,8 +34,16 @@ not moderator accounts.
 
 The vote view subscribes to the `likes`, `scrolls`, and `reset` Realtime
 broadcast channels. It sends `vote` events with `action`, `participant_id`,
-`vote`, and `timestamp` on the corresponding vote channel. A `reset` event on
-the `reset` channel clears both local vote states.
+`vote`, and `timestamp` on the corresponding vote channel. Each vote or vote
+withdrawal is also appended to `event_log` (`like` or `scroll` for an active
+vote, `none` for a withdrawal), independently of the broadcast result. Apply
+`supabase/migrations/20261123155000_persist_participant_vote_events.sql` to
+allow authenticated participants to log only their own events. A `reset` event
+on the `reset` channel clears both local vote states. After a successful reset
+broadcast, the moderator's user ID and a `reset` event are appended to
+`moderator_event_log`. Apply
+`supabase/migrations/20261202102000_log_moderator_reset_events.sql` to create
+that table and allow authenticated users to log events for their own user ID.
 
 Apply `supabase/migrations/20261105110000_realtime_vote_channel_policies.sql`
 to enable private-channel access. Authenticated participants can read the
@@ -43,6 +51,10 @@ channels and publish vote updates. The migration currently allows authenticated
 users to publish resets and room Presence; keep server-side moderator controls
 if this moves beyond a prototype. Disable **Allow public access** in the
 Supabase project's Realtime settings to enforce private channels.
+The moderator allowlist is currently enforced by the client, not by database
+roles, so an authenticated user could create a reset log row directly. Use
+server-managed moderator roles before treating this table as a security audit
+log.
 Apply `supabase/migrations/20261122163900_add_room_presence_policies.sql` to
 grant authenticated participants access to the `room` Presence channel.
 Apply `supabase/migrations/20261122170000_allow_authenticated_vote_resets.sql`
@@ -53,7 +65,6 @@ them as participants. The moderator view counts unique participant Presence
 entries as the denominator. Scroll requires strictly more than 50%, and like
 requires strictly more than 25%.
 
-Vote state is currently broadcast live but is not persisted to a database. The
-moderator interface, questionnaires, and spreadsheet export are not connected
-in this prototype. When deploying, configure the host to serve `index.html` for
-the participant routes so direct navigation and refreshes work.
+The moderator interface, questionnaires, and spreadsheet export are not
+connected in this prototype. When deploying, configure the host to serve
+`index.html` for the participant routes so direct navigation and refreshes work.

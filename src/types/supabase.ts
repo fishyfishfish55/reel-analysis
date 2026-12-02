@@ -46,6 +46,27 @@ export type Database = {
           },
         ]
       }
+      moderator_event_log: {
+        Row: {
+          created_at: string
+          event_id: string
+          event_type: string
+          moderator_id: string
+        }
+        Insert: {
+          created_at?: string
+          event_id?: string
+          event_type: string
+          moderator_id: string
+        }
+        Update: {
+          created_at?: string
+          event_id?: string
+          event_type?: string
+          moderator_id?: string
+        }
+        Relationships: []
+      }
       gathering_log: {
         Row: {
           gathering_id: number
